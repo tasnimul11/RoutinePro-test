@@ -1,3 +1,4 @@
+
 name: Deploy to GitHub Pages
 
 on:
@@ -20,12 +21,18 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2
+
       - name: Install dependencies
         run: bun install --frozen-lockfile
+
       - name: Build site
         run: bun run build
+        env:
+          VITE_EXTRACT_API_URL: ${{ vars.VITE_EXTRACT_API_URL }}
+
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
