@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_ROUTINE } from '../data/defaultRoutine';
 import {
+  addDayRow,
   applyColorPalette,
   applyColorToCourse,
   buildDayGrid,
@@ -9,9 +10,12 @@ import {
   deleteCell,
   mergeCellRight,
   mergeCellVertically,
+  moveDayRow,
   moveOrSwapCell,
   normalizeExtractedSchedule,
   parseStoredSchedule,
+  removeDayRow,
+  renameDay,
   sanitizeHyperlink,
   serializeScheduleForStorage,
   splitCellHorizontally,
@@ -214,4 +218,35 @@ test('serializeScheduleForStorage scrubs binary data URIs and round-trips cleanl
   assert.ok(parsed);
   assert.equal(parsed.cells.length, DEFAULT_ROUTINE.cells.length);
   assert.equal(parsed.header.footnote, '');
+});
+
+test('day row helpers add FRI/SAT, rename, reorder, and remove days while remapping cells', () => {
+  // Default has SUN, MON, TUES, WED, THU -> next added day should be FRI, then SAT
+  const withFri = addDayRow(DEFAULT_ROUTINE);
+  assert.equal(withFri.days.length, 6);
+  assert.equal(withFri.days[5], 'FRI');
+  assert.equal(withFri.daySubRows[5], 1);
+
+  const withSat = addDayRow(withFri);
+  assert.equal(withSat.days[6], 'SAT');
+
+  // Rename SUN -> SUNDAY
+  const renamed = renameDay(withFri, 0, 'SUNDAY');
+  assert.equal(renamed.days[0], 'SUNDAY');
+
+  // Move SUN (0) down to index 1 (swapping with MON which has 2 subRows)
+  const moved = moveDayRow(withFri, 0, 'down');
+  assert.equal(moved.days[0], 'MON');
+  assert.equal(moved.days[1], 'SUN');
+  assert.equal(moved.daySubRows[0], 2);
+  assert.equal(moved.daySubRows[1], 1);
+  assert.equal(moved.cells.find((c) => c.id === 'sun-4331')?.dayIndex, 1);
+  assert.equal(moved.cells.find((c) => c.id === 'mon-4331')?.dayIndex, 0);
+
+  // Remove MON (dayIndex 1) from DEFAULT_ROUTINE -> TUES (was 2) becomes 1 and its cells shift down
+  const withoutMon = removeDayRow(DEFAULT_ROUTINE, 1);
+  assert.equal(withoutMon.days.length, 4);
+  assert.equal(withoutMon.days[1], 'TUES');
+  assert.equal(withoutMon.cells.some((c) => c.id === 'mon-4331'), false);
+  assert.equal(withoutMon.cells.find((c) => c.id === 'tue-4107')?.dayIndex, 1);
 });

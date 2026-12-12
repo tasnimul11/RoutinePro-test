@@ -691,6 +691,181 @@ export function mergeCellVertically(
   return schedule;
 }
 
+const STANDARD_DAY_SUGGESTIONS = ['SUN', 'MON', 'TUES', 'WED', 'THU', 'FRI', 'SAT'];
+
+function getDayCanonicalPrefix(label: string): string {
+  return label.trim().toUpperCase().slice(0, 3);
+}
+
+/**
+ * Renames a day row label in place (e.g. "SUN" -> "FRI" or "TUES" -> "TUE").
+ */
+export function renameDay(
+  schedule: RoutineSchedule,
+  dayIndex: number,
+  newLabel: string
+): RoutineSchedule {
+  if (dayIndex < 0 || dayIndex >= schedule.days.length) return schedule;
+  const nextDays = [...schedule.days];
+  nextDays[dayIndex] = newLabel;
+  return {
+    ...schedule,
+    days: nextDays,
+    updatedAt: Date.now(),
+  };
+}
+
+/**
+ * Appends a new day row (defaulting to the next unused weekday/weekend day like FRI or SAT).
+ */
+export function addDayRow(
+  schedule: RoutineSchedule,
+  explicitLabel?: string
+): RoutineSchedule {
+  if (schedule.days.length >= 10) return schedule;
+
+  let label = explicitLabel?.trim();
+  if (!label) {
+    const existingPrefixes = new Set(schedule.days.map(getDayCanonicalPrefix));
+    label =
+      STANDARD_DAY_SUGGESTIONS.find(
+        (candidate) => !existingPrefixes.has(getDayCanonicalPrefix(candidate))
+      ) ?? `DAY ${schedule.days.length + 1}`;
+  }
+
+  return {
+    ...schedule,
+    days: [...schedule.days, label],
+    daySubRows: [...schedule.daySubRows, 1],
+    updatedAt: Date.now(),
+  };
+}
+
+/**
+ * Removes a day row (keeping at least 1 day) and cleanly shifts subsequent cells' dayIndex.
+ */
+export function removeDayRow(
+  schedule: RoutineSchedule,
+  dayIndex: number
+): RoutineSchedule {
+  if (schedule.days.length <= 1) return schedule;
+  if (dayIndex < 0 || dayIndex >= schedule.days.length) return schedule;
+
+  const nextDays = schedule.days.filter((_, idx) => idx !== dayIndex);
+  const nextDaySubRows = schedule.daySubRows.filter((_, idx) => idx !== dayIndex);
+  const nextCells = schedule.cells
+    .filter((c) => c.dayIndex !== dayIndex)
+    .map((c) =>
+      c.dayIndex > dayIndex ? { ...c, dayIndex: c.dayIndex - 1 } : c
+    );
+
+  return {
+    ...schedule,
+    days: nextDays,
+    daySubRows: nextDaySubRows,
+    cells: nextCells,
+    updatedAt: Date.now(),
+  };
+}
+
+/**
+ * Reorders a day row up or down while keeping all cells bound to their respective days.
+ */
+export function moveDayRow(
+  schedule: RoutineSchedule,
+  dayIndex: number,
+  direction: 'up' | 'down'
+): RoutineSchedule {
+  const targetIndex = direction === 'up' ? dayIndex - 1 : dayIndex + 1;
+  if (
+    dayIndex < 0 ||
+    dayIndex >= schedule.days.length ||
+    targetIndex < 0 ||
+    targetIndex >= schedule.days.length
+  ) {
+    return schedule;
+  }
+
+  const nextDays = [...schedule.days];
+  [nextDays[dayIndex], nextDays[targetIndex]] = [
+    nextDays[targetIndex],
+    nextDays[dayIndex],
+  ];
+
+  const nextDaySubRows = [...schedule.daySubRows];
+  [nextDaySubRows[dayIndex], nextDaySubRows[targetIndex]] = [
+    nextDaySubRows[targetIndex],
+    nextDaySubRows[dayIndex],
+  ];
+
+  const nextCells = schedule.cells.map((c) => {
+    if (c.dayIndex === dayIndex) return { ...c, dayIndex: targetIndex };
+    if (c.dayIndex === targetIndex) return { ...c, dayIndex: dayIndex };
+    return c;
+  });
+
+  return {
+    ...schedule,
+    days: nextDays,
+    daySubRows: nextDaySubRows,
+    cells: nextCells,
+    updatedAt: Date.now(),
+  };
+}
+
+/**
+ * Extracts a supported PDF or image File from a ClipboardEvent's DataTransfer (Ctrl+V).
+ */
+export function extractClipboardRoutineFile(
+  clipboardData: DataTransfer | null | undefined
+): File | null {
+  if (!clipboardData) return null;
+
+  const isSupported = (file: File): boolean =>
+    file.type === 'application/pdf' ||
+    file.type.startsWith('image/') ||
+    file.name.toLowerCase().endsWith('.pdf');
+
+  const ensureNamedFile = (file: File): File => {
+    if (file.name && file.name.trim().length > 0) return file;
+    const ext =
+      file.type === 'application/pdf'
+        ? 'pdf'
+        : file.type === 'image/jpeg'
+          ? 'jpg'
+          : file.type === 'image/webp'
+            ? 'webp'
+            : 'png';
+    return new File([file], `pasted-routine.${ext}`, {
+      type: file.type || 'image/png',
+      lastModified: Date.now(),
+    });
+  };
+
+  if (clipboardData.items) {
+    for (let i = 0; i < clipboardData.items.length; i++) {
+      const item = clipboardData.items[i];
+      if (item.kind === 'file') {
+        const file = item.getAsFile();
+        if (file && isSupported(file)) {
+          return ensureNamedFile(file);
+        }
+      }
+    }
+  }
+
+  if (clipboardData.files) {
+    for (let i = 0; i < clipboardData.files.length; i++) {
+      const file = clipboardData.files[i];
+      if (file && isSupported(file)) {
+        return ensureNamedFile(file);
+      }
+    }
+  }
+
+  return null;
+}
+
 /**
  * Deletes a cell and collapses unused parallel sub-rows on that day if possible.
  */

@@ -6,6 +6,8 @@ import {
   ArrowDownToLine,
   ArrowUpFromLine,
   Bold,
+  ChevronDown,
+  ChevronUp,
   Columns2,
   ImagePlus,
   Italic,
@@ -52,6 +54,10 @@ interface CellInspectorProps {
   onUploadLogo: (dataUrl: string | null) => void;
   onAddCustomIcon: (icon: CustomCellIcon, assignToCellId?: string) => void;
   onRemoveCustomIcon: (iconId: string) => void;
+  onRenameDay: (dayIndex: number, newLabel: string) => void;
+  onAddDay: (label?: string) => void;
+  onRemoveDay: (dayIndex: number) => void;
+  onMoveDay: (dayIndex: number, direction: 'up' | 'down') => void;
 }
 
 const MAX_CUSTOM_ICON_BYTES = 1024 * 1024; // 1 MB
@@ -76,6 +82,10 @@ export const CellInspector: React.FC<CellInspectorProps> = ({
   onUploadLogo,
   onAddCustomIcon,
   onRemoveCustomIcon,
+  onRenameDay,
+  onAddDay,
+  onRemoveDay,
+  onMoveDay,
 }) => {
   const logoInputRef = useRef<HTMLInputElement>(null);
   const customIconInputRef = useRef<HTMLInputElement>(null);
@@ -1086,6 +1096,95 @@ export const CellInspector: React.FC<CellInspectorProps> = ({
               ))}
             </div>
           )}
+        </section>
+
+        {/* Days Row Manager */}
+        <section className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+              Days Row ({schedule.days.length})
+            </h3>
+            <div className="flex items-center gap-2">
+              {(['FRI', 'SAT', 'SUN'] as const)
+                .filter(
+                  (quickDay) =>
+                    !schedule.days.some(
+                      (d) => d.trim().toUpperCase().slice(0, 3) === quickDay
+                    )
+                )
+                .slice(0, 2)
+                .map((quickDay) => (
+                  <button
+                    key={quickDay}
+                    type="button"
+                    onClick={() => onAddDay(quickDay)}
+                    disabled={schedule.days.length >= 10}
+                    className="text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:text-teal-700 dark:hover:text-teal-400 disabled:opacity-40"
+                  >
+                    + {quickDay}
+                  </button>
+                ))}
+              <button
+                type="button"
+                onClick={() => onAddDay()}
+                disabled={schedule.days.length >= 10}
+                className="text-xs font-medium text-teal-700 dark:text-teal-400 hover:underline disabled:opacity-40"
+              >
+                + Add Day
+              </button>
+            </div>
+          </div>
+
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+            Click any day label on the sheet or edit below to rename, reorder, or add days (e.g. FRI, SAT, SUN).
+          </p>
+
+          <div className="space-y-1.5 max-h-48 overflow-y-auto studio-scroll pr-1">
+            {schedule.days.map((day, idx) => (
+              <div key={idx} className="flex items-center gap-1.5">
+                <span className="text-[11px] font-mono text-slate-400 w-4 text-right tabular-nums shrink-0">
+                  {idx + 1}
+                </span>
+                <input
+                  type="text"
+                  aria-label={`Day row ${idx + 1}`}
+                  value={day}
+                  onChange={(e) => onRenameDay(idx, e.target.value)}
+                  className="flex-1 min-w-0 rounded border border-slate-200 dark:border-slate-700 bg-transparent px-2 py-1 text-xs font-semibold uppercase tracking-wide focus:outline-none focus:border-teal-600"
+                />
+                <button
+                  type="button"
+                  onClick={() => onMoveDay(idx, 'up')}
+                  disabled={idx === 0}
+                  aria-label={`Move ${day} up`}
+                  title="Move day up"
+                  className="p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 disabled:cursor-not-allowed"
+                >
+                  <ChevronUp className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onMoveDay(idx, 'down')}
+                  disabled={idx === schedule.days.length - 1}
+                  aria-label={`Move ${day} down`}
+                  title="Move day down"
+                  className="p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 disabled:cursor-not-allowed"
+                >
+                  <ChevronDown className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onRemoveDay(idx)}
+                  disabled={schedule.days.length <= 1}
+                  aria-label={`Remove day ${day}`}
+                  title="Remove day row"
+                  className="p-1 rounded text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40 disabled:opacity-30 disabled:cursor-not-allowed"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
         </section>
 
         {/* Time Slots Manager */}

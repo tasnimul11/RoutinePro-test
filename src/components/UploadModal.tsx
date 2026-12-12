@@ -8,10 +8,15 @@ import {
   X,
 } from 'lucide-react';
 import { LoadedPdfSession, loadPdfInMemory } from '../utils/pdfClient';
-import { RawExtractedSchedule } from '../utils/routineLogic';
+import {
+  extractClipboardRoutineFile,
+  RawExtractedSchedule,
+} from '../utils/routineLogic';
 
 interface UploadModalProps {
   open: boolean;
+  initialFile?: File | null;
+  onInitialFileConsumed?: () => void;
   onClose: () => void;
   onExtracted: (raw: RawExtractedSchedule) => void;
   onLoadSample: () => void;
@@ -20,6 +25,8 @@ interface UploadModalProps {
 
 export const UploadModal: React.FC<UploadModalProps> = ({
   open,
+  initialFile,
+  onInitialFileConsumed,
   onClose,
   onExtracted,
   onLoadSample,
@@ -77,8 +84,6 @@ export const UploadModal: React.FC<UploadModalProps> = ({
     };
   }, [pdfSession, selectedPage]);
 
-  if (!open) return null;
-
   const processSelectedFile = async (file: File) => {
     setErrorMessage(null);
     pdfSession?.dispose();
@@ -126,6 +131,29 @@ export const UploadModal: React.FC<UploadModalProps> = ({
     reader.readAsDataURL(file);
   };
 
+  // Load any file pasted globally from the main workspace
+  useEffect(() => {
+    if (!open || !initialFile) return;
+    void processSelectedFile(initialFile);
+    onInitialFileConsumed?.();
+  }, [open, initialFile]);
+
+  // Support Ctrl+V / Cmd+V pasting an image or PDF directly while the upload modal is open
+  useEffect(() => {
+    if (!open) return;
+    const onPaste = (e: ClipboardEvent) => {
+      const file = extractClipboardRoutineFile(e.clipboardData);
+      if (file) {
+        e.preventDefault();
+        void processSelectedFile(file);
+      }
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [open, pdfSession]);
+
+  if (!open) return null;
+
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setDragActive(false);
@@ -151,7 +179,14 @@ export const UploadModal: React.FC<UploadModalProps> = ({
         (p) => p.pageNumber === selectedPage
       )?.label;
 
-      const response = await fetch('/api/extract', {
+      const extractBaseUrl = (
+        import.meta.env.VITE_EXTRACT_API_URL as string | undefined
+      )?.replace(/\/+$/, '');
+      const extractEndpoint = extractBaseUrl
+        ? `${extractBaseUrl}/api/extract`
+        : '/api/extract';
+
+      const response = await fetch(extractEndpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -160,6 +195,14 @@ export const UploadModal: React.FC<UploadModalProps> = ({
           pageHint: selectedSummary || undefined,
         }),
       });
+
+      const contentType = response.headers.get('content-type') ?? '';
+      if (!contentType.includes('application/json')) {
+        setErrorMessage(
+          'AI auto-extraction requires the backend server (not available on static hosts like GitHub Pages unless VITE_EXTRACT_API_URL is configured). You can still build, edit, and export schedules manually using Blank Grid.'
+        );
+        return;
+      }
 
       const data = await response.json();
       if (!response.ok || !data.schedule) {
@@ -178,7 +221,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
       onClose();
     } catch {
       setErrorMessage(
-        'Network error while extracting the routine. Please retry in a moment.'
+        'Could not reach the extraction API. If hosted statically on GitHub Pages, configure VITE_EXTRACT_API_URL or use Blank Grid to edit manually.'
       );
     } finally {
       setIsExtracting(false);
@@ -255,10 +298,12 @@ export const UploadModal: React.FC<UploadModalProps> = ({
           >
             <Upload className="w-7 h-7 mx-auto text-slate-400 mb-2" />
             <p className="text-sm font-medium text-slate-800 dark:text-slate-200">
-              {fileName ? fileName : 'Drag and drop your PDF or routine image here'}
+              {fileName
+                ? fileName
+                : 'Drag & drop, browse, or press Ctrl+V to paste a routine'}
             </p>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              Supports multi-page PDFs, PNG, JPG, and WebP
+              Supports multi-page PDFs, clipboard screenshots, PNG, JPG, and WebP
             </p>
             <button
               type="button"

@@ -12,6 +12,7 @@ interface RoutineSheetProps {
   customIcons: CustomCellIcon[];
   onSelectCell: (cellId: string) => void;
   onSelectHeader: () => void;
+  onRenameDay?: (dayIndex: number, newLabel: string) => void;
   onCreateCellAt: (dayIndex: number, subRow: number, startSlot: number) => void;
   onMoveOrSwapCell: (
     sourceCellId: string,
@@ -39,11 +40,22 @@ export const RoutineSheet: React.FC<RoutineSheetProps> = ({
   customIcons,
   onSelectCell,
   onSelectHeader,
+  onRenameDay,
   onCreateCellAt,
   onMoveOrSwapCell,
 }) => {
   const [draggedCellId, setDraggedCellId] = useState<string | null>(null);
   const [dropTargetKey, setDropTargetKey] = useState<string | null>(null);
+  const [editingDayIndex, setEditingDayIndex] = useState<number | null>(null);
+  const [editingDayDraft, setEditingDayDraft] = useState<string>('');
+
+  const commitDayEdit = (dayIndex: number) => {
+    const trimmed = editingDayDraft.trim();
+    if (trimmed && onRenameDay && trimmed !== schedule.days[dayIndex]) {
+      onRenameDay(dayIndex, trimmed);
+    }
+    setEditingDayIndex(null);
+  };
 
   const isDarkSheet = schedule.sheetTheme === 'dark';
   const borderClass = isDarkSheet ? 'border-slate-600' : 'border-slate-900';
@@ -234,11 +246,54 @@ export const RoutineSheet: React.FC<RoutineSheetProps> = ({
                     <th
                       scope="row"
                       rowSpan={subRowCount}
-                      className={`border-[1.5px] ${borderClass} px-1.5 py-2 text-center align-middle text-[13px] md:text-[14px] font-extrabold tracking-tight ${
+                      className={`border-[1.5px] ${borderClass} px-1 py-1.5 text-center align-middle text-[13px] md:text-[14px] font-extrabold tracking-tight ${
                         isDarkSheet ? 'bg-slate-800/60 text-slate-100' : 'bg-white text-slate-950'
                       }`}
                     >
-                      {dayLabel}
+                      {editingDayIndex === dayIndex ? (
+                        <input
+                          type="text"
+                          autoFocus
+                          aria-label={`Edit day name ${dayLabel}`}
+                          value={editingDayDraft}
+                          onChange={(e) => setEditingDayDraft(e.target.value)}
+                          onBlur={() => commitDayEdit(dayIndex)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              commitDayEdit(dayIndex);
+                            } else if (e.key === 'Escape') {
+                              e.preventDefault();
+                              setEditingDayIndex(null);
+                            }
+                          }}
+                          className={`w-full max-w-[66px] mx-auto text-center text-[13px] md:text-[14px] font-extrabold rounded px-1 py-0.5 border border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/30 ${
+                            isDarkSheet
+                              ? 'bg-slate-900 text-slate-50'
+                              : 'bg-teal-50/60 text-slate-950'
+                          }`}
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!onRenameDay) return;
+                            setEditingDayIndex(dayIndex);
+                            setEditingDayDraft(dayLabel);
+                          }}
+                          title="Click to rename day"
+                          aria-label={`Rename day ${dayLabel}`}
+                          className={`w-full h-full min-h-[36px] px-1 py-1 rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
+                            onRenameDay
+                              ? isDarkSheet
+                                ? 'hover:bg-slate-700/70 cursor-text'
+                                : 'hover:bg-slate-100 cursor-text'
+                              : ''
+                          }`}
+                        >
+                          {dayLabel}
+                        </button>
+                      )}
                     </th>
                   )}
 

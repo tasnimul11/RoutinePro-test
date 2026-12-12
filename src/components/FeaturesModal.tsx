@@ -21,9 +21,9 @@ interface FeaturesModalProps {
 const STUDIO_FEATURES = [
   {
     icon: FileUp,
-    title: 'PDF & Image Extraction',
+    title: 'PDF, Image & Ctrl+V Paste',
     description:
-      'Click Upload Routine, drop a PDF or image, and pick a page to extract automatically.',
+      'Click Upload Routine, drop a PDF/image, or press Ctrl+V anywhere to paste from your clipboard.',
   },
   {
     icon: GripVertical,
@@ -69,9 +69,9 @@ const STUDIO_FEATURES = [
   },
   {
     icon: Layers,
-    title: 'Time Slots & Undo',
+    title: 'Editable Days, Slots & Blank Grid',
     description:
-      'Add or edit periods under Header & Logo. Press Ctrl+Z or click Undo to revert changes.',
+      'Click any day label or open Sheet Settings to add/edit days (e.g. FRI, SAT, SUN), time slots, or start a Blank Grid.',
   },
   {
     icon: ShieldCheck,

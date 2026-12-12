@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Download,
+  FilePlus2,
   Image as ImageIcon,
   ListChecks,
   Minus,
@@ -29,15 +30,20 @@ import {
   RoutineSchedule,
 } from './types/routine';
 import {
+  addDayRow,
   applyColorPalette,
   applyColorToCourse,
   deleteCell,
+  extractClipboardRoutineFile,
   mergeCellRight,
   mergeCellVertically,
+  moveDayRow,
   moveOrSwapCell,
   normalizeExtractedSchedule,
   parseStoredSchedule,
   RawExtractedSchedule,
+  removeDayRow,
+  renameDay,
   serializeScheduleForStorage,
   shrinkCellRight,
   splitCellHorizontally,
@@ -79,6 +85,7 @@ export default function App() {
   const [customIcons, setCustomIcons] = useState<CustomCellIcon[]>([]);
 
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
+  const [pastedRoutineFile, setPastedRoutineFile] = useState<File | null>(null);
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [featuresModalOpen, setFeaturesModalOpen] = useState(false);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
@@ -152,6 +159,20 @@ export default function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [handleUndo]);
+
+  // Global Ctrl+V / Cmd+V clipboard paste for images or PDFs -> opens UploadModal with the pasted file
+  useEffect(() => {
+    const onGlobalPaste = (e: ClipboardEvent) => {
+      if (uploadModalOpen) return;
+      const file = extractClipboardRoutineFile(e.clipboardData);
+      if (!file) return;
+      e.preventDefault();
+      setPastedRoutineFile(file);
+      setUploadModalOpen(true);
+    };
+    window.addEventListener('paste', onGlobalPaste);
+    return () => window.removeEventListener('paste', onGlobalPaste);
+  }, [uploadModalOpen]);
 
   const selectedCell =
     selectedCellId ? schedule.cells.find((c) => c.id === selectedCellId) ?? null : null;
@@ -344,13 +365,33 @@ export default function App() {
     showNotice('Started blank timetable');
   };
 
+  const handleRenameDay = (dayIndex: number, newLabel: string) => {
+    setSchedule((prev) => renameDay(prev, dayIndex, newLabel));
+  };
+
+  const handleAddDay = (label?: string) => {
+    commitSchedule((prev) => addDayRow(prev, label));
+    showNotice(label ? `Added ${label} row` : 'Added day row');
+  };
+
+  const handleRemoveDay = (dayIndex: number) => {
+    const removedLabel = schedule.days[dayIndex];
+    commitSchedule((prev) => removeDayRow(prev, dayIndex));
+    setSelectedCellId(null);
+    if (removedLabel) showNotice(`Removed ${removedLabel} row`);
+  };
+
+  const handleMoveDay = (dayIndex: number, direction: 'up' | 'down') => {
+    commitSchedule((prev) => moveDayRow(prev, dayIndex, direction));
+  };
+
   return (
     <div className="min-h-screen h-screen flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 overflow-hidden">
       {/* Top Bar: Clean 3-Zone Contract */}
-      <header className="h-14 shrink-0 flex items-center justify-between gap-1.5 sm:gap-4 px-2.5 sm:px-4 lg:px-6 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+      <header className="h-14 shrink-0 flex items-center justify-between gap-1 sm:gap-4 px-2 sm:px-4 lg:px-6 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
         {/* Zone 1: Brand wordmark + See Features minimal button */}
-        <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 shrink-0">
-          <span className="text-[13.5px] sm:text-base font-extrabold tracking-tight text-slate-900 dark:text-slate-50 whitespace-nowrap shrink-0">
+        <div className="flex items-center gap-1 sm:gap-2.5 min-w-0 shrink-0">
+          <span className="text-[12.5px] sm:text-base font-extrabold tracking-tight text-slate-900 dark:text-slate-50 whitespace-nowrap shrink-0">
             RoutinePro by THP
           </span>
           <button
@@ -358,7 +399,7 @@ export default function App() {
             onClick={() => setFeaturesModalOpen(true)}
             aria-label="See features"
             title="See Features"
-            className="inline-flex items-center gap-1.5 p-1.5 sm:px-2.5 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-medium text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/60 hover:bg-slate-100 dark:hover:bg-slate-800 hover:border-slate-300 dark:hover:border-slate-600 hover:text-slate-900 dark:hover:text-white shadow-2xs active:scale-[0.98] transition-all whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600/40"
+            className="inline-flex items-center gap-1.5 p-1 sm:px-2.5 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-medium text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/60 hover:bg-slate-100 dark:hover:bg-slate-800 hover:border-slate-300 dark:hover:border-slate-600 hover:text-slate-900 dark:hover:text-white shadow-2xs active:scale-[0.98] transition-all whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600/40"
           >
             <ListChecks className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 shrink-0" />
             <span className="hidden md:inline">See Features</span>
@@ -368,17 +409,28 @@ export default function App() {
         {/* Zone 2: Minimal tactile workspace action buttons */}
         <nav
           aria-label="Workspace actions"
-          className="flex items-center gap-1.5 sm:gap-2 text-xs font-medium"
+          className="flex items-center gap-1 sm:gap-2 text-xs font-medium"
         >
           <button
             type="button"
             onClick={() => setUploadModalOpen(true)}
             aria-label="Upload routine"
-            title="Upload Routine"
-            className="inline-flex items-center gap-1.5 p-1.5 sm:px-3 sm:py-1.5 rounded-lg border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/60 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 hover:border-slate-300 dark:hover:border-slate-600 hover:text-slate-950 dark:hover:text-white shadow-2xs active:scale-[0.98] transition-all whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600/40"
+            title="Upload Routine (or press Ctrl+V)"
+            className="inline-flex items-center gap-1.5 p-1 sm:px-3 sm:py-1.5 rounded-lg border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/60 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 hover:border-slate-300 dark:hover:border-slate-600 hover:text-slate-950 dark:hover:text-white shadow-2xs active:scale-[0.98] transition-all whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600/40"
           >
             <Upload className="w-3.5 h-3.5 shrink-0" />
             <span className="hidden sm:inline">Upload Routine</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleStartBlank}
+            aria-label="Start blank grid"
+            title="Start Blank Grid"
+            className="inline-flex items-center gap-1.5 p-1 sm:px-3 sm:py-1.5 rounded-lg border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/60 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 hover:border-slate-300 dark:hover:border-slate-600 hover:text-slate-950 dark:hover:text-white shadow-2xs active:scale-[0.98] transition-all whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600/40"
+          >
+            <FilePlus2 className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden md:inline">Blank Grid</span>
           </button>
 
           <button
@@ -387,7 +439,8 @@ export default function App() {
             className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/60 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 hover:border-slate-300 dark:hover:border-slate-600 hover:text-slate-950 dark:hover:text-white shadow-2xs active:scale-[0.98] transition-all whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600/40"
           >
             <ImageIcon className="w-3.5 h-3.5 shrink-0" />
-            <span>Edit Logo, Header & Sheet</span>
+            <span className="hidden lg:inline">Edit Logo, Header & Sheet</span>
+            <span className="lg:hidden">Header</span>
           </button>
 
           <button
@@ -395,7 +448,7 @@ export default function App() {
             onClick={() => setDarkMode((d) => !d)}
             aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
             title={darkMode ? 'Light mode' : 'Dark mode'}
-            className="inline-flex items-center gap-1.5 p-1.5 sm:px-3 sm:py-1.5 rounded-lg border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/60 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 hover:border-slate-300 dark:hover:border-slate-600 hover:text-slate-950 dark:hover:text-white shadow-2xs active:scale-[0.98] transition-all whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600/40"
+            className="inline-flex items-center gap-1.5 p-1 sm:px-3 sm:py-1.5 rounded-lg border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/60 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 hover:border-slate-300 dark:hover:border-slate-600 hover:text-slate-950 dark:hover:text-white shadow-2xs active:scale-[0.98] transition-all whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600/40"
           >
             {darkMode ? <Sun className="w-3.5 h-3.5 shrink-0" /> : <Moon className="w-3.5 h-3.5 shrink-0" />}
             <span className="hidden sm:inline">{darkMode ? 'Light' : 'Dark'}</span>
@@ -406,7 +459,7 @@ export default function App() {
             onClick={() => setMobileInspectorOpen((v) => !v)}
             aria-label="Toggle editor panel"
             title="Edit panel"
-            className="lg:hidden inline-flex items-center gap-1 p-1.5 sm:px-2.5 sm:py-1.5 rounded-lg border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/60 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shadow-2xs active:scale-[0.98] transition-all whitespace-nowrap shrink-0"
+            className="lg:hidden inline-flex items-center gap-1 p-1 sm:px-2.5 sm:py-1.5 rounded-lg border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/60 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shadow-2xs active:scale-[0.98] transition-all whitespace-nowrap shrink-0"
           >
             <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
             <span className="hidden sm:inline">Edit</span>
@@ -418,7 +471,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => setExportModalOpen(true)}
-            className="flex items-center gap-1.5 px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-lg text-xs font-semibold bg-slate-900 text-white dark:bg-teal-600 dark:text-white hover:bg-slate-800 dark:hover:bg-teal-500 active:scale-[0.98] transition-all whitespace-nowrap shrink-0"
+            className="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-4 py-1.5 sm:py-2 rounded-lg text-[11px] sm:text-xs font-semibold bg-slate-900 text-white dark:bg-teal-600 dark:text-white hover:bg-slate-800 dark:hover:bg-teal-500 active:scale-[0.98] transition-all whitespace-nowrap shrink-0"
           >
             <Download className="w-3.5 h-3.5" />
             <span>Export</span>
@@ -609,6 +662,7 @@ export default function App() {
             customIcons={customIcons}
             onSelectCell={handleSelectCell}
             onSelectHeader={handleSelectHeader}
+            onRenameDay={handleRenameDay}
             onCreateCellAt={handleCreateCellAt}
             onMoveOrSwapCell={handleMoveOrSwapCell}
           />
@@ -635,6 +689,10 @@ export default function App() {
             onUploadLogo={setCustomLogoUrl}
             onAddCustomIcon={handleAddCustomIcon}
             onRemoveCustomIcon={handleRemoveCustomIcon}
+            onRenameDay={handleRenameDay}
+            onAddDay={handleAddDay}
+            onRemoveDay={handleRemoveDay}
+            onMoveDay={handleMoveDay}
           />
         </div>
 
@@ -667,6 +725,10 @@ export default function App() {
                 onUploadLogo={setCustomLogoUrl}
                 onAddCustomIcon={handleAddCustomIcon}
                 onRemoveCustomIcon={handleRemoveCustomIcon}
+                onRenameDay={handleRenameDay}
+                onAddDay={handleAddDay}
+                onRemoveDay={handleRemoveDay}
+                onMoveDay={handleMoveDay}
               />
             </div>
           </div>
@@ -679,7 +741,12 @@ export default function App() {
       {/* Modals */}
       <UploadModal
         open={uploadModalOpen}
-        onClose={() => setUploadModalOpen(false)}
+        initialFile={pastedRoutineFile}
+        onInitialFileConsumed={() => setPastedRoutineFile(null)}
+        onClose={() => {
+          setUploadModalOpen(false);
+          setPastedRoutineFile(null);
+        }}
         onExtracted={handleExtractedSchedule}
         onLoadSample={handleLoadSample}
         onStartBlank={handleStartBlank}
